@@ -9,6 +9,10 @@ Implemented: all 15 poses, forward/backward/left/right gaits, original face
 artwork as browser previews, browser controls, JSON command/status API,
 per-servo calibration, interruptible motion, and a continuous-movement watchdog.
 Simulation runs on macOS, Linux, or Windows without GPIO hardware.
+Optional Picamera2 live video appears on the same web controller. An Xbox
+Bluetooth gamepad paired with the Pi can steer and trigger poses independently
+of the browser. Camera and gamepad backends are replaceable, and all button and
+axis assignments are configurable.
 
 **Status:** software port with automated simulation tests. Actual pulse timing,
 servo travel, walking stability, and power behavior still need
@@ -28,6 +32,215 @@ python -m sesame_pi serve
 Open [the controller](http://127.0.0.1:8765). Simulation is the default and never
 imports the Pi hardware drivers. It shows the face and commanded servo targets;
 it does not simulate physics or certify that the robot can balance.
+
+For an animated, clearly labelled camera test pattern:
+
+```bash
+python -m sesame_pi serve --camera
+```
+
+## Pi Camera and Xbox Bluetooth controller
+
+Stop the existing controller and support the robot before updating. Leave your
+calibrated `config.json` in place. The following is for Raspberry Pi OS Trixie
+with its system Python, not a separately downloaded Python interpreter.
+
+### Install on the Pi
+
+Power the Pi off before connecting the camera ribbon cable to its **CAMERA/CSI**
+connector (not DISPLAY/DSI). Use the cable appropriate to your camera and Pi 4.
+See the [official camera installation guide](https://www.raspberrypi.com/documentation/accessories/camera.html).
+After powering it back on:
+
+```bash
+cd ~/sesame-robot
+git pull --ff-only
+sudo apt update
+sudo apt install -y python3-picamera2 python3-evdev bluez rfkill rpicam-apps
+
+cd raspberry-pi
+# Leave any active virtual environment before selecting the system Python.
+deactivate 2>/dev/null || true
+python3 -m venv --system-site-packages .venv
+source .venv/bin/activate
+python -m pip install -e '.[hardware,gamepad]'
+
+rpicam-hello --list-cameras
+python -c 'from picamera2 import Picamera2; print(Picamera2.global_camera_info())'
+```
+
+Picamera2 and libcamera come from Raspberry Pi OS packages. The environment must
+inherit them using `--system-site-packages`; do not install a separate Picamera2
+or libcamera with pip. Re-running the venv command above enables system package
+access in the existing environment and does not overwrite calibration. See the
+[official Picamera2 manual](https://pip-assets.raspberrypi.com/categories/652-raspberry-pi-camera-module-2/documents/RP-008156-DS-7-picamera2-manual.pdf).
+
+### Pair the controller with the Pi
+
+Use a Bluetooth-capable Xbox controller, put it in pairing mode, then:
+
+```bash
+sudo systemctl enable --now bluetooth
+sudo rfkill unblock bluetooth
+bluetoothctl
+```
+
+Inside `bluetoothctl`:
+
+```text
+power on
+agent on
+default-agent
+scan on
+```
+
+Find the Xbox controller's address in the scan output. Replace
+`AA:BB:CC:DD:EE:FF` below with that address and confirm pairing if prompted:
+
+```text
+pair AA:BB:CC:DD:EE:FF
+trust AA:BB:CC:DD:EE:FF
+connect AA:BB:CC:DD:EE:FF
+scan off
+quit
+```
+
+These are the [BlueZ pairing commands](https://github.com/bluez/bluez/blob/master/doc/bluetoothctl.rst).
+The app reads Linux gamepad events; Bluetooth pairing is handled by the OS.
+It does not change Bluetooth authentication settings or install kernel drivers.
+
+Give your normal Pi user access to input devices:
+
+```bash
+sudo usermod -aG input "$USER"
+```
+
+Log out and reconnect to the Pi for group membership to take effect. The input
+group can read other input devices too; use a dedicated robot account if this
+Pi has unrelated keyboard users. Do not run the whole web controller as root.
+Back in the project environment:
+
+```bash
+cd ~/sesame-robot/raspberry-pi
+source .venv/bin/activate
+python -m sesame_pi gamepads
+```
+
+This read-only command shows detected controller names, paths, and event names.
+If there are multiple controllers, choose one with `--gamepad-name 'Xbox'` or
+`--gamepad-device /dev/input/by-id/<your-controller-event-link>`. Automatic
+selection chooses the first readable compatible device; a stable path or name
+filter is preferable when more than one is paired. Different drivers can expose
+different button mappings; inspect the list and customize the mapping if needed.
+
+### Start video and remote control
+
+Ensure the local pigpio daemon is running with the IPv4 options described below.
+Then launch one app process:
+
+```bash
+python -m sesame_pi --config config.json --hardware serve \
+  --host 0.0.0.0 --camera --gamepad
+```
+
+Open `http://<pi-address>:8765` on the same network. The camera panel starts its
+live view automatically, with pause/resume controls. The page shows camera and
+gamepad connection status. For gamepad-only or camera-only use, omit the other
+flag. Flags are opt-in; existing commands without them still work unchanged.
+
+Xbox defaults:
+
+| Input | Action |
+| --- | --- |
+| Start/Menu | Arm, with LB released and stick/D-pad centered |
+| Hold LB + left stick or D-pad | Forward, backward, turn left, turn right |
+| Release LB or center the stick | Stop gamepad movement and hold current targets |
+| Hold LB + A | Stand |
+| Hold LB + X | Rest |
+| Hold LB + Y | Wave |
+| B | Stop movement, including movement started from the website |
+| View/Back | Emergency release; disables pulses and disarms |
+
+Arming still requires all eight servo calibration flags. A new/reconnected
+controller must be centered with LB released before it can move the robot.
+After a web Stop, takeover, or emergency stop, a held stick cannot restart
+movement: release LB and center it first. One-shot poses also require LB and
+can be interrupted by releasing it. The website can take over gamepad movement;
+the gamepad will not interrupt an active web movement or pose. Stop and emergency
+release always work from either input source. Late heartbeats and release
+requests from an older control session cannot renew or cancel a newer one.
+
+If Linux reports a disconnected controller or input read error, the app cancels
+its own movement and retries discovery once per second. Physical Bluetooth loss
+can take time for the kernel to report; this is not a hard real-time radio-loss
+detector. If the polling thread stalls, the robot's existing heartbeat timeout
+stops continuous motion. As before, a software stop holds targets, not a power
+cut. Keep a physical servo-power disconnect within reach during hardware tests.
+
+### Camera settings and endpoints
+
+Default video is 640×480 at 15 FPS, JPEG quality 75. Adjust capture size/rate:
+
+```bash
+python -m sesame_pi --config config.json --hardware serve --camera --gamepad \
+  --host 0.0.0.0 --camera-width 1280 --camera-height 720 --camera-fps 15
+```
+
+Use `--camera-index 1` to select a different enumerated camera. The service
+captures/encodes once and shares the latest JPEG with clients. Slow viewers skip
+old frames rather than building a growing frame queue. At most two live viewers
+are accepted, leaving web workers available for controls; additional streams
+receive HTTP 429. Failed/absent cameras return HTTP 503 and show an error without
+disabling robot controls. After fixing camera hardware or missing packages,
+restart the app. A stream that stops producing frames is marked unavailable.
+
+- `GET /api/camera/status`: enabled/running state, requested format, frame age,
+  current viewers, and error.
+- `GET /api/camera/snapshot`: latest JPEG, with caching disabled.
+- `GET /api/camera/stream`: multipart MJPEG for browsers.
+- `GET /api/status`: also includes camera/gamepad status and `controlSource`.
+- `POST /api/command`: also returns `controlToken` for a movement session.
+- `POST /api/heartbeat` with `{"token": <controlToken>}`: renew that web session
+  only; `active:false` means it has been revoked. Legacy `{}` web heartbeats are
+  still accepted, but never renew gamepad-owned movement.
+- `POST /api/release` with `{"token": <controlToken>}`: stop that web session
+  without cancelling another controller's newer movement.
+
+Video is streamed on the existing trusted-LAN server, with no added cloud
+service or media recording. There is no authentication or internet hosting in
+this app: anyone with access to its listening port can view video and control
+the robot. Do not expose it publicly. Pause stops that browser's stream; it does
+not stop the camera producer while the app runs with `--camera`.
+
+### Change controllers or camera backends
+
+```bash
+cp gamepad.example.json gamepad.json
+nano gamepad.json
+python -m sesame_pi --config config.json --hardware serve --camera --gamepad \
+  --host 0.0.0.0 --gamepad-config gamepad.json
+```
+
+`gamepad.json` is ignored by Git. It controls stick/hat axis names, inversions,
+deadzone, hold-to-move, arm/stop/emergency buttons, and button-to-pose mappings.
+Names use Linux evdev symbols. The example uses Xbox `BTN_A`, `BTN_X`, `BTN_Y`
+aliases rather than assuming positional names match printed Xbox labels. Each
+safety button must have a distinct event code; aliases that conflict are rejected.
+
+`GamepadControl` consumes backend-independent `InputState(x, y, buttons)` values,
+with axes normalized to -1..1. `EvdevBackend` implements `open()`, `snapshot()`,
+`name`, `path`, and `close()`. Pass another backend into `Gamepad` to support a
+different input transport without changing motion scheduling or safety logic.
+
+`Camera` owns the latest-frame buffer and viewer limits. `Picamera2Backend`
+implements `start(output, width, height, fps, index)` and `close()`; an alternate
+backend writes complete JPEG frames to `output.write(...)`. `TestPatternBackend`
+implements the same interface for development. Physical-device dependencies are
+loaded only by those adapters, so simulation tests run on the Mac without them.
+
+For optional systemd startup, add `--camera --gamepad` to the example app unit's
+`ExecStart` and ensure its user has input-device access. Keep a single process;
+multiple instances would compete for the camera, controller, and servo outputs.
 
 ## Wiring
 
@@ -312,7 +525,7 @@ authentication and is for a trusted local network; do not forward its port to
 the internet. Cross-origin browser POST requests are rejected.
 
 The ESP32 captive portal, runtime Wi-Fi provisioning, serial CLI, legacy GET
-control endpoints, Bluetooth gamepad support, and random idle blinks are not
+control endpoints, and random idle blinks are not
 ported yet. Configure Wi-Fi through Raspberry Pi OS. The new browser controller
 uses the JSON API. Missing upstream `stand`/`defualt` face bitmaps fall back to
 the existing idle image; all other exported bitmap bytes are unchanged.

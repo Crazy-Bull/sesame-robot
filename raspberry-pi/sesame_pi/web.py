@@ -3,7 +3,7 @@ from flask import Flask, jsonify, render_template, request
 from werkzeug.exceptions import HTTPException
 
 
-def create_app(robot):
+def create_app(robot, camera=None, gamepad=None):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 4096
 
@@ -42,21 +42,70 @@ def create_app(robot):
 
     @app.get("/api/status")
     def status():
-        return jsonify(robot.status())
+        state = robot.status()
+        state["camera"] = camera.status() if camera else {"enabled": False, "running": False}
+        state["gamepad"] = gamepad.status() if gamepad else {"enabled": False, "connected": False}
+        return jsonify(state)
 
     @app.post("/api/command")
     def command():
         data = body(("command", "face"))
         if any(value is None for value in data.values()):
             raise ValueError("command and face cannot be null")
-        robot.command(**data)
-        return jsonify(status="ok", message="Command accepted")
+        token = robot.command(**data)
+        return jsonify(status="ok", message="Command accepted", controlToken=token)
 
     @app.post("/api/heartbeat")
     def heartbeat():
-        body(())
-        robot.heartbeat()
+        data = body(("token",))
+        token = data.get("token")
+        if "token" in data and (type(token) is not int or token < 0):
+            raise ValueError("Heartbeat token must be a non-negative integer")
+        active = robot.heartbeat(token=token)
+        return jsonify(status="ok", active=active)
+
+    @app.post("/api/release")
+    def release():
+        data = body(("token",))
+        token = data.get("token")
+        if type(token) is not int or token < 0:
+            raise ValueError("Release requires a non-negative control token")
+        robot.stop_source("web", token)
         return jsonify(status="ok")
+
+    from .camera import CameraUnavailable, CameraBusy
+
+    @app.errorhandler(CameraUnavailable)
+    def camera_unavailable(exc):
+        return jsonify(error=str(exc)), 503
+
+    @app.errorhandler(CameraBusy)
+    def camera_busy(exc):
+        return jsonify(error=str(exc)), 429
+
+    @app.get("/api/camera/status")
+    def camera_status():
+        return jsonify(camera.status() if camera else {"enabled": False, "running": False})
+
+    @app.get("/api/camera/snapshot")
+    def camera_snapshot():
+        from flask import Response
+
+        if camera is None:
+            raise CameraUnavailable("Camera is disabled; start with serve --camera")
+        return Response(camera.snapshot(), mimetype="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/camera/stream")
+    def camera_stream():
+        from flask import Response
+
+        if camera is None:
+            raise CameraUnavailable("Camera is disabled; start with serve --camera")
+        stream = camera.open_stream()
+        response = Response(stream, content_type="multipart/x-mixed-replace; boundary=frame",
+                            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+        response.call_on_close(stream.close)
+        return response
 
     @app.get("/api/settings")
     def settings():

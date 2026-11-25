@@ -20,6 +20,9 @@
   .actions { display:flex; flex-wrap:wrap; gap:8px } .poses { display:grid; grid-template-columns:repeat(3,1fr); gap:8px }
   .danger { background:#772e2b; border-color:#c97e70 } .danger:hover { background:#98413a }
   #face { display:block; width:256px; max-width:100%; height:128px; image-rendering:pixelated; margin:12px auto; background:black; border-radius:6px }
+  #camera-image { display:block; width:100%; max-height:480px; object-fit:contain; background:#050b08; border-radius:8px; margin:16px 0 }
+  #camera-image[hidden] { display:none } .camera-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px }
+  .camera-heading h2 { margin:0 } #camera-status,#gamepad-status { color:#c5dbba }
   #message { min-height:24px; color:#ffcf98 } #details { font:13px ui-monospace,monospace; white-space:pre-wrap; color:#b8c8bf }
   select { width:100%; margin:10px 0 } .wide { grid-column:1/-1 }
   @media(max-width:620px) { main { grid-template-columns:1fr } .wide { grid-column:auto } header { align-items:flex-start } }
@@ -27,6 +30,10 @@
 <header><div><h1>Sesame</h1><p>Raspberry Pi 4 · MG90S controller</p></div><span class="tag" id="mode">Connecting…</span></header>
 <div id="message" role="alert"></div>
 <main>
+  <section aria-label="Robot camera"><div class="camera-heading"><h2>Robot camera</h2><button id="camera-toggle" disabled>Pause live view</button></div>
+    <p id="camera-status" role="status">Checking camera…</p>
+    <img id="camera-image" alt="Live view from the robot camera" hidden>
+  </section>
   <section><h2>Movement</h2><p>Hold a direction to move. Release to stop and hold position.</p>
     <div class="dpad">
       <button data-move="forward" aria-label="Forward">↑</button>
@@ -37,16 +44,19 @@
     </div>
     <div class="actions"><button id="arm">Arm</button><button id="disarm">Disarm</button><button class="danger" id="estop">Emergency release</button></div>
     <p>Emergency release disables servo pulses. Support the robot: its legs may collapse.</p>
+    <p id="gamepad-status" role="status">Checking gamepad…</p>
+    <p id="gamepad-help" hidden>Xbox: Start arms; hold LB and use the left stick or D-pad to move. A stands, X rests, Y waves while holding LB. B stops; View/Back releases the servos.</p>
   </section>
   <section><h2>Expression preview</h2><p>Browser preview only. No physical screen is needed.</p><img id="face" src="/api/face" alt="Current face preview">
     <label for="faces">Choose a face</label><select id="faces"><option value="">Loading…</option></select>
     <p id="state">Waiting for robot…</p>
   </section>
-  <section class="wide"><h2>Poses</h2><div class="poses" id="poses"></div></section>
+  <section><h2>Poses</h2><div class="poses" id="poses"></div></section>
   <section class="wide"><h2>Servo targets</h2><p>These are commanded positions; the servos do not report their actual angles.</p><div id="details"></div></section>
 </main>
 <script>
-  let held = false, heartbeat = null, initialized = false, polling = false, movementRequest = 0;
+  let held = false, heartbeat = null, initialized = false, polling = false, movementRequest = 0, holdToken = null;
+  let cameraWanted = true, cameraActive = false, cameraAttempt = 0;
   const message = document.querySelector('#message');
   async function post(path, body) {
     const response = await fetch(path, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body), signal:AbortSignal.timeout(2000) });
@@ -56,16 +66,22 @@
   }
   async function command(name) {
     message.textContent = '';
-    try { await post('/api/command', {command:name}); }
+    try { return await post('/api/command', {command:name}); }
     catch(error) { message.textContent = error.message; throw error; }
   }
   function clearHold() {
     held = false; movementRequest++;
+    holdToken = null;
     clearInterval(heartbeat); heartbeat = null;
   }
   function stop() {
     clearHold();
     command('stop').catch(()=>{});
+  }
+  function releaseHold() {
+    const token = holdToken;
+    clearHold();
+    if (token !== null) post('/api/release', {token}).catch(error => { message.textContent=error.message; });
   }
   async function start(direction, button, event) {
     if (held) return;
@@ -73,28 +89,33 @@
     const requestId = ++movementRequest;
     button.setPointerCapture(event.pointerId);
     try {
-      await command(direction);
-      // If release raced the initial HTTP request, send another stop after
-      // acceptance. A late movement response must never restart a hold.
-      if (!held || requestId !== movementRequest) { await command('stop'); return; }
+      const accepted = await command(direction);
+      // If release raced acceptance, release only that session. A late response
+      // must not restart a hold or stop a newer controller's movement.
+      if (!held || requestId !== movementRequest) { await post('/api/release', {token:accepted.controlToken}); return; }
+      holdToken = accepted.controlToken;
       heartbeat = setInterval(async () => {
-        try { await post('/api/heartbeat', {}); }
-        catch(error) { message.textContent=error.message; stop(); }
+        if (!held || requestId !== movementRequest) return;
+        try {
+          const result = await post('/api/heartbeat', {token:accepted.controlToken});
+          if (!result.active && requestId === movementRequest) clearHold();
+        }
+        catch(error) { if (requestId === movementRequest) { message.textContent=error.message; releaseHold(); } }
       }, 150);
-    } catch(error) { clearHold(); }
+    } catch(error) { if (requestId === movementRequest) clearHold(); }
   }
   document.querySelectorAll('[data-move]').forEach(button => {
     button.addEventListener('pointerdown', event => { event.preventDefault(); start(button.dataset.move, button, event); });
-    ['pointerup','pointercancel','lostpointercapture'].forEach(type => button.addEventListener(type, () => { if (held) stop(); }));
+    ['pointerup','pointercancel','lostpointercapture'].forEach(type => button.addEventListener(type, () => { if (held) releaseHold(); }));
   });
   document.querySelector('#stop').onclick = stop;
   ['arm','disarm','estop'].forEach(name => document.querySelector('#'+name).onclick = () => { clearHold(); command(name).catch(()=>{}); });
-  window.addEventListener('blur', () => { if (held) stop(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && held) stop(); });
+  window.addEventListener('blur', () => { if (held) releaseHold(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && held) releaseHold(); });
   window.addEventListener('pagehide', () => {
     if (held) {
-      clearHold();
-      fetch('/api/command', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({command:'stop'}), keepalive:true}).catch(()=>{});
+      const token=holdToken; clearHold();
+      if (token !== null) fetch('/api/release', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({token}), keepalive:true}).catch(()=>{});
     }
   });
   document.addEventListener('keydown', event => { if (event.code === 'Space' && event.target.tagName !== 'SELECT') { event.preventDefault(); stop(); } });
@@ -102,6 +123,26 @@
     try { await post('/api/command', {face:event.target.value}); }
     catch(error) { message.textContent=error.message; }
   };
+  const cameraImage = document.querySelector('#camera-image');
+  function pauseCamera() {
+    cameraImage.removeAttribute('src'); cameraImage.hidden=true; cameraActive=false;
+  }
+  document.querySelector('#camera-toggle').onclick=()=>{
+    cameraWanted=!cameraWanted;
+    if (!cameraWanted) pauseCamera();
+    document.querySelector('#camera-toggle').textContent=cameraWanted ? 'Pause live view' : 'Resume live view';
+  };
+  cameraImage.onerror=()=>{ cameraActive=false; cameraImage.hidden=true; };
+  function updateCamera(state) {
+    document.querySelector('#camera-toggle').disabled=!state.enabled;
+    document.querySelector('#camera-status').textContent=!state.enabled ? 'Camera not enabled' : !cameraWanted ? 'Live view paused' :
+      state.running ? `${state.simulation ? 'Simulated camera' : 'Live camera'} · ${state.width} × ${state.height} · ${state.fps} fps` : state.error || 'Camera unavailable';
+    if (!state.running || !cameraWanted || document.hidden) { if (cameraActive) pauseCamera(); return; }
+    if (!cameraActive && Date.now()-cameraAttempt>3000) {
+      cameraAttempt=Date.now(); cameraActive=true; cameraImage.hidden=false;
+      cameraImage.src='/api/camera/stream?t='+cameraAttempt;
+    }
+  }
   async function poll() {
     if (polling) return; polling=true;
     try {
@@ -109,7 +150,19 @@
       if (!response.ok) throw new Error('Status unavailable');
       const state=await response.json();
       document.querySelector('#mode').textContent=state.simulation ? 'Simulation' : 'Pi hardware';
-      document.querySelector('#state').textContent=`${state.armed ? 'Armed' : 'Disarmed'} · ${state.currentCommand || state.stopReason} · ${state.currentFace}`;
+      document.querySelector('#state').textContent=`${state.armed ? 'Armed' : 'Disarmed'} · ${state.currentCommand || state.stopReason} · ${state.controlSource || 'idle'} · ${state.currentFace}`;
+      updateCamera(state.camera);
+      const pad=state.gamepad;
+      document.querySelector('#gamepad-help').hidden=!pad.enabled;
+      document.querySelector('#gamepad-status').textContent=!pad.enabled ? 'Gamepad not enabled' : !pad.connected ? pad.error || 'Waiting for gamepad' :
+        `${pad.name || 'Gamepad'} · ${pad.error || (!pad.ready ? 'Release the movement button and center the stick' : pad.deadmanHeld ? 'Movement button held' : 'Ready')}`;
+      if (pad.mapping) {
+        const labels={BTN_A:'A',BTN_B:'B',BTN_X:'X',BTN_Y:'Y',BTN_SOUTH:'A',BTN_EAST:'B',BTN_TL:'LB',BTN_TR:'RB',BTN_START:'Start/Menu',BTN_SELECT:'View/Back'};
+        const label=key=>labels[key] || key;
+        document.querySelector('#gamepad-help').textContent=`${label(pad.mapping.arm)} arms; hold ${label(pad.mapping.deadman)} and steer with the stick or D-pad. `+
+          Object.entries(pad.mapping.poses).map(([key,pose])=>`${label(key)}: ${pose}`).join(', ')+
+          `. ${label(pad.mapping.stop)} stops; ${label(pad.mapping.estop)} releases the servos.`;
+      }
       if (state.fault) message.textContent=state.fault;
       document.querySelectorAll('[data-move],#poses button').forEach(button => button.disabled=!state.armed);
       if (!initialized) {
@@ -128,6 +181,7 @@
       document.querySelector('#mode').textContent='Disconnected';
       message.textContent=error.message;
       if (held) stop();
+      if (cameraActive) pauseCamera();
     } finally { polling=false; }
   }
   poll(); setInterval(poll,250);

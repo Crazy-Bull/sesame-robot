@@ -1,0 +1,18 @@
+{
+  "axis_x": "ABS_X",
+  "axis_y": "ABS_Y",
+  "hat_x": "ABS_HAT0X",
+  "hat_y": "ABS_HAT0Y",
+  "invert_x": false,
+  "invert_y": false,
+  "deadzone": 0.25,
+  "deadman": "BTN_TL",
+  "arm": "BTN_START",
+  "stop": "BTN_EAST",
+  "estop": "BTN_SELECT",
+  "poses": {
+    "BTN_A": "stand",
+    "BTN_Y": "wave",
+    "BTN_X": "rest"
+  }
+}

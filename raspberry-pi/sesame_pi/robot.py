@@ -20,6 +20,7 @@ class Robot:
         self.generation = 0
         self.pending = None
         self.current_command = ""
+        self.control_source = None
         self.face_override = None
         self.armed = simulation
         self.estopped = False
@@ -45,6 +46,7 @@ class Robot:
         self.generation += 1
         self.pending = None
         self.current_command = ""
+        self.control_source = None
         self.face_override = None
         self.stop_reason = reason
         self.cv.notify_all()
@@ -65,7 +67,7 @@ class Robot:
         log.error("Servo controller fault: %s", exc)
         self._release_locked()
 
-    def command(self, command=None, face=None):
+    def command(self, command=None, face=None, *, source="web"):
         # Validate the whole request before changing either face or motion.
         if command is None and face is None:
             raise ValueError("Provide command or face")
@@ -94,10 +96,14 @@ class Robot:
             elif command is not None:
                 if not self.armed:
                     raise RuntimeError("Robot is disarmed; arm it before requesting movement")
+                if source == "gamepad" and self.current_command and self.control_source != source:
+                    raise RuntimeError("Web control is active; stop it before using the gamepad")
                 self.last_heartbeat = time.monotonic()
-                if command not in CONTINUOUS or command != self.current_command:
+                if (command not in CONTINUOUS or command != self.current_command
+                        or self.control_source != source):
                     self._cancel_locked("")
                     self.current_command = command
+                    self.control_source = source
                     self.face_override = face
                     self.pending = (self.generation, command)
                     self.cv.notify_all()
@@ -105,16 +111,32 @@ class Robot:
                     self.face_override = face
             if face is not None:
                 self.faces.set(face)
+            return self.generation
 
-    def heartbeat(self):
+    def owns_control(self, source, token):
         with self.cv:
-            if self.current_command in CONTINUOUS:
+            return (not self.closed and self.armed and self.control_source == source
+                    and self.generation == token)
+
+    def heartbeat(self, *, source="web", token=None):
+        with self.cv:
+            valid = (not self.closed and self.armed and self.control_source == source
+                     and (token is None or self.generation == token))
+            if valid and self.current_command in CONTINUOUS:
                 self.last_heartbeat = time.monotonic()
+            return valid
+
+    def stop_source(self, source, token=None, reason="input-released"):
+        """A disconnected controller must not cancel a newer controller's move."""
+        with self.cv:
+            if self.control_source == source and (token is None or token == self.generation):
+                self._cancel_locked(reason)
 
     def status(self):
         with self.cv:
             return {
                 "currentCommand": self.current_command,
+                "controlSource": self.control_source,
                 "currentFace": self.faces.current(),
                 "simulation": self.simulation,
                 "servoModel": SERVO_MODEL,

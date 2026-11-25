@@ -9,6 +9,8 @@ Software applications for making the most of your Sesame Robot.
 Run Sesame directly from a Raspberry Pi 4 with `pigpio`, without a PCA9685.
 Includes the original movements and face artwork, browser controls, a JSON API,
 per-servo calibration, and a simulation mode for development without hardware.
+Optional Picamera2 live video and configurable Xbox Bluetooth gamepad control
+share the same controller and movement safety controls.
 See the port guide for wiring, installation, calibration, and hardware test status.
 
 ### [Sesame Studio](https://github.com/dorianborian/sesame-studio)
