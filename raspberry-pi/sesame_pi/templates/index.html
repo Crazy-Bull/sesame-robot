@@ -45,7 +45,7 @@
     <div class="actions"><button id="arm">Arm</button><button id="disarm">Disarm</button><button class="danger" id="estop">Emergency release</button></div>
     <p>Emergency release disables servo pulses. Support the robot: its legs may collapse.</p>
     <p id="gamepad-status" role="status">Checking gamepad…</p>
-    <p id="gamepad-help" hidden>Xbox: Start arms; hold LB and use the left stick or D-pad to move. A stands, X rests, Y waves while holding LB. B stops; View/Back releases the servos.</p>
+    <p id="gamepad-help" hidden></p>
   </section>
   <section><h2>Expression preview</h2><p>Browser preview only. No physical screen is needed.</p><img id="face" src="/api/face" alt="Current face preview">
     <label for="faces">Choose a face</label><select id="faces"><option value="">Loading…</option></select>
@@ -164,16 +164,16 @@
           `. ${label(pad.mapping.stop)} stops; ${label(pad.mapping.estop)} releases the servos.`;
       }
       if (state.fault) message.textContent=state.fault;
-      document.querySelectorAll('[data-move],#poses button').forEach(button => button.disabled=!state.armed);
       if (!initialized) {
         const faces=document.querySelector('#faces'); faces.replaceChildren();
         state.faces.forEach(name => faces.add(new Option(name,name)));
-        state.commands.filter(name => !['forward','backward','left','right'].includes(name)).forEach(name => {
-          const button=document.createElement('button'); button.textContent=name; button.disabled=!state.armed;
+        state.poseCommands.forEach(name => {
+          const button=document.createElement('button'); button.textContent=name;
           button.onclick=()=>{ clearHold(); command(name).catch(()=>{}); }; document.querySelector('#poses').append(button);
         });
         initialized=true;
       }
+      document.querySelectorAll('[data-move],#poses button').forEach(button => button.disabled=!state.armed);
       if (document.activeElement !== document.querySelector('#faces')) document.querySelector('#faces').value=state.currentFace;
       document.querySelector('#details').textContent=Object.entries(state.servos).map(([name,target]) => target ? `${name.padEnd(3)} ${String(target.physicalAngle).padStart(5)}°  ${target.pulseUs} µs${target.limited ? ' · limited' : ''}` : `${name.padEnd(3)} —`).join('\n');
       document.querySelector('#face').src='/api/face?t='+Date.now();

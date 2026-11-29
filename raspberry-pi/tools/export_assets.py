@@ -34,7 +34,7 @@ static SerialStub Serial;
 RECORDER = r'''
 #include <iostream>
 #include "movement-sequences.h"
-int frameDelay = 100, walkCycles = 1;
+int frameDelay = 100;
 String currentCommand;
 int checks = 0;
 struct Captured {};
@@ -44,8 +44,6 @@ void setServoAngle(uint8_t ch, int a) {
 void setFaceWithMode(const String& name, FaceAnimMode mode) {
   std::cout << "[\"face\",\"" << name << "\"," << int(mode) << "]\n";
 }
-void setFace(const String& name) { setFaceWithMode(name, FACE_ANIM_LOOP); }
-void setFaceMode(FaceAnimMode) { throw std::runtime_error("unsupported face mode event"); }
 void delayWithFace(unsigned long ms) { std::cout << "[\"wait\"," << ms << "]\n"; }
 void enterIdle() { setFaceWithMode("idle", FACE_ANIM_BOOMERANG); }
 bool pressingCheck(String, int) {

@@ -14,6 +14,9 @@ Bluetooth gamepad paired with the Pi can steer and trigger poses independently
 of the browser. Camera and gamepad backends are replaceable, and all button and
 axis assignments are configurable.
 
+See [Architecture](ARCHITECTURE.md) for the module map, command and video flows,
+threading, stop behavior, and the role of the original firmware sources.
+
 **Status:** software port with automated simulation tests. Actual pulse timing,
 servo travel, walking stability, and power behavior still need
 verification on your Pi and assembled robot. Start with one unloaded servo.

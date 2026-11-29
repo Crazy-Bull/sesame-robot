@@ -44,11 +44,7 @@ def main():
                         format="%(asctime)s %(levelname)s %(message)s")
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
-    driver = None
-    robot = None
-    server = None
-    camera = None
-    gamepad = None
+    driver = robot = server = camera = gamepad = None
     try:
         if args.action == "gamepads":
             from .gamepad import list_gamepads

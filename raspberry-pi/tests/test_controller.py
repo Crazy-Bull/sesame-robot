@@ -95,6 +95,8 @@ class RuntimeTests(unittest.TestCase):
                 return self.robot._valid_locked(generation)
 
         self.robot._wait = no_wait
+        self.assertEqual(set(self.client.get("/api/status").get_json()["poseCommands"]),
+                         set(self.robot.motions) - CONTINUOUS)
         for command in set(self.robot.motions) - CONTINUOUS:
             with self.subTest(command=command):
                 self.robot.command(command)
@@ -233,7 +235,6 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse(any(t.is_alive() for t in self.robot.threads))
         with self.assertRaises(RuntimeError):
             self.robot.command("arm")
-
 
 
 class AssetTests(unittest.TestCase):

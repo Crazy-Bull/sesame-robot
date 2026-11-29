@@ -1,5 +1,4 @@
 from io import BytesIO
-import json
 from pathlib import Path
 import sys
 import time
@@ -285,7 +284,8 @@ class GamepadTests(unittest.TestCase):
         control.step(self.state(buttons=("BTN_TR","BTN_SOUTH")))
         self.assertEqual(self.robot.status()["currentCommand"], "bow")
         for data in ({"deadman":"BTN_START"}, {"deadzone":float("nan")},
-                     {"poses":{"BTN_SOUTH":"arm"}}, {"invert_x":"false"}):
+                     {"poses":{"BTN_SOUTH":"arm"}}, {"poses":{"BTN_SOUTH":"forward"}},
+                     {"invert_x":"false"}):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 GamepadConfig(**data)
 

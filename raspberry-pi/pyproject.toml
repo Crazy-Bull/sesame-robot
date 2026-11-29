@@ -20,4 +20,4 @@ sesame-pi = "sesame_pi.__main__:main"
 include = ["sesame_pi*"]
 
 [tool.setuptools.package-data]
-sesame_pi = ["assets/*.json", "templates/*.html"]
+sesame_pi = ["assets/motions.json", "assets/faces.json", "templates/*.html"]

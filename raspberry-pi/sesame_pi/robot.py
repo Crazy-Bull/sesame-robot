@@ -1,21 +1,19 @@
 """One motion worker; cancellation is serialized with every servo write."""
-import json
 import logging
-from pathlib import Path
 import threading
 import time
 
 from .config import SERVO_NAMES, SERVO_MODEL, SERVO_FREQUENCY_HZ
+from .motions import MOTIONS, CONTINUOUS, POSES
 
 log = logging.getLogger(__name__)
-CONTINUOUS = frozenset(("forward", "backward", "left", "right"))
 
 
 class Robot:
     def __init__(self, config, servos, faces, simulation=True):
         self.config, self.servos, self.faces = config, servos, faces
         self.simulation = simulation
-        self.motions = json.loads((Path(__file__).parent / "assets/motions.json").read_text())
+        self.motions = MOTIONS
         self.cv = threading.Condition(threading.RLock())
         self.generation = 0
         self.pending = None
@@ -106,7 +104,6 @@ class Robot:
                     self.control_source = source
                     self.face_override = face
                     self.pending = (self.generation, command)
-                    self.cv.notify_all()
                 elif face is not None:
                     self.face_override = face
             if face is not None:
@@ -148,6 +145,7 @@ class Robot:
                 "servos": {name: dict(value) if value is not None else None
                            for name, value in self.positions.items()},
                 "commands": list(self.motions),
+                "poseCommands": [name for name in self.motions if name in POSES],
                 "faces": list(self.faces.assets),
                 "commandTimeoutSeconds": self.config.command_timeout_s,
             }

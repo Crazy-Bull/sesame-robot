@@ -6,6 +6,7 @@ from pathlib import Path
 import threading
 
 from .config import number
+from .motions import POSES
 
 log = logging.getLogger(__name__)
 
@@ -42,10 +43,7 @@ class GamepadConfig:
         if len(buttons) != len(set(buttons)):
             raise ValueError("gamepad buttons cannot have conflicting assignments")
         for value in self.poses.values():
-            if not isinstance(value, str) or value not in {
-                "rest", "stand", "wave", "dance", "swim", "point", "pushup", "bow",
-                "cute", "freaky", "worm", "shake", "shrug", "dead", "crab",
-            }:
+            if not isinstance(value, str) or value not in POSES:
                 raise ValueError("gamepad poses must name supported one-shot movements")
         if type(self.invert_x) is not bool or type(self.invert_y) is not bool:
             raise ValueError("gamepad axis inversion settings must be booleans")
@@ -238,8 +236,6 @@ class EvdevBackend:
     def snapshot(self):
         # Queries read current kernel state, including after SYN_DROPPED. Reading
         # the event queue also detects a removed Bluetooth device promptly.
-        import evdev
-
         try:
             list(self.device.read())
         except BlockingIOError:
