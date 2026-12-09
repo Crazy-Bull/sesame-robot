@@ -287,8 +287,15 @@ class CoordinatedPWMBackend(PWMBackend):
 
     def _release(self, gpio):
         # outputs[] is zeroed only after pigpiod confirms pulsewidth is 0
+        # (pigpio raises "GPIO is not in use for servo pulses" once stopped)
         self._ensure_connected()
-        pulse = self.pi.get_servo_pulsewidth(gpio)
+        try:
+            pulse = self.pi.get_servo_pulsewidth(gpio)
+        except self.pigpio.error as error:
+            if "not in use for servo" in str(error).lower():
+                pulse = 0
+            else:
+                raise
 
         if pulse != 0:
             raise RuntimeError(

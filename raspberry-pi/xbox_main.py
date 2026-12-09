@@ -330,6 +330,12 @@ def main():
                 command = mapper.translate(*event)
 
                 if command is None:
+                    if event[0] == "button" and event[2] == 1:
+                        from evdev import ecodes
+                        code = event[1]
+                        if code != ecodes.BTN_TR:
+                            name = ecodes.KEY.get(code, str(code))
+                            print(f"Unmapped button: {name} ({code})")
                     continue
 
                 if command == "stop":

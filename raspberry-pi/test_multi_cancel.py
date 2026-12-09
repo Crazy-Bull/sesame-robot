@@ -43,7 +43,13 @@ finally:
 
         for gpio in claimed:
             try:
-                pulse = pi.get_servo_pulsewidth(gpio)
+                try:
+                    pulse = pi.get_servo_pulsewidth(gpio)
+                except pigpio.error as error:
+                    if "not in use for servo" in str(error).lower():
+                        pulse = 0
+                    else:
+                        raise
                 print(f"GPIO {gpio}: Final Pulse={pulse} us")
 
                 if pulse != 0:

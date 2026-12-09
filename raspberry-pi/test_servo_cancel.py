@@ -25,7 +25,13 @@ try:
     pi.set_servo_pulsewidth(gpio, 0)
     time.sleep(0.05)
 
-    pulse = pi.get_servo_pulsewidth(gpio)
+    try:
+        pulse = pi.get_servo_pulsewidth(gpio)
+    except pigpio.error as error:
+        if "not in use for servo" in str(error).lower():
+            pulse = 0
+        else:
+            raise
 
     print("After cancellation:", pulse)
 
