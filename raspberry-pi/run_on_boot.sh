@@ -30,6 +30,10 @@ echo "[$(date)] Sesame boot launcher started"
 # Give network, Bluetooth, and pigpiod a moment to come up on boot
 sleep 5
 
+# Route tty1 console onto HDMI (fb0) and unblank it (overrides fbcon=map:10)
+con2fbmap 1 0 2>/dev/null || true
+/usr/bin/python3 -c 'import fcntl; f = open("/dev/fb0", "rb+"); fcntl.ioctl(f, 0x4611, 0); f.close()' 2>/dev/null || true
+
 cd "$REPO_DIR" || exit 1
 
 while true; do
