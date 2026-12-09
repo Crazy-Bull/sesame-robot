@@ -8,3 +8,8 @@ build/
 dist/
 raspberry-pi/config.json
 raspberry-pi/gamepad.json
+.lgd-nfy*
+*.swp
+raspberry-pi/backups/
+raspberry-pi/backup_*/
+raspberry-pi/old_firmware/

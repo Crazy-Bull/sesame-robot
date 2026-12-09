@@ -1,0 +1,103 @@
+{
+    "gpiochip": 0,
+    "frequency": 50,
+    "reference_angle": 90,
+    "servos": {
+        "R1": {
+            "gpio": 17,
+            "neutral_pulse_us": 1500,
+            "offset": 0,
+            "reverse": false,
+            "calibrated": true,
+            "min_pulse_us": 500,
+            "max_pulse_us": 2500,
+            "min_angle": 90.0,
+            "max_angle": 180.0,
+            "limits_verified": true
+        },
+        "R2": {
+            "gpio": 18,
+            "neutral_pulse_us": 1500,
+            "offset": 0,
+            "reverse": false,
+            "calibrated": true,
+            "min_pulse_us": 500,
+            "max_pulse_us": 2500,
+            "min_angle": 0,
+            "max_angle": 135,
+            "limits_verified": true
+        },
+        "L1": {
+            "gpio": 27,
+            "neutral_pulse_us": 1500,
+            "offset": 0,
+            "reverse": false,
+            "calibrated": true,
+            "min_pulse_us": 500,
+            "max_pulse_us": 2500,
+            "min_angle": 0,
+            "max_angle": 135,
+            "limits_verified": true
+        },
+        "L2": {
+            "gpio": 22,
+            "neutral_pulse_us": 1500,
+            "offset": 0,
+            "reverse": false,
+            "calibrated": true,
+            "min_pulse_us": 500,
+            "max_pulse_us": 2500,
+            "min_angle": 90.0,
+            "max_angle": 180.0,
+            "limits_verified": true
+        },
+        "R4": {
+            "gpio": 23,
+            "neutral_pulse_us": 1500,
+            "offset": 0,
+            "reverse": false,
+            "calibrated": true,
+            "min_pulse_us": 500,
+            "max_pulse_us": 2500,
+            "min_angle": 0,
+            "max_angle": 180,
+            "limits_verified": true
+        },
+        "R3": {
+            "gpio": 24,
+            "neutral_pulse_us": 1500,
+            "offset": 0,
+            "reverse": false,
+            "calibrated": true,
+            "min_pulse_us": 500,
+            "max_pulse_us": 2500,
+            "min_angle": 0,
+            "max_angle": 180,
+            "limits_verified": true
+        },
+        "L3": {
+            "gpio": 16,
+            "neutral_pulse_us": 1500,
+            "offset": 0,
+            "reverse": false,
+            "calibrated": true,
+            "min_pulse_us": 500,
+            "max_pulse_us": 2500,
+            "min_angle": 0,
+            "max_angle": 180,
+            "limits_verified": true
+        },
+        "L4": {
+            "gpio": 26,
+            "neutral_pulse_us": 1500,
+            "offset": 0,
+            "reverse": false,
+            "calibrated": true,
+            "min_pulse_us": 500,
+            "max_pulse_us": 2500,
+            "min_angle": 0,
+            "max_angle": 180,
+            "limits_verified": true
+        }
+    }
+}
