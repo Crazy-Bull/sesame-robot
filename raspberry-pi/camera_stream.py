@@ -1,12 +1,20 @@
 """MJPEG camera stream for Sesame (Pi Camera via picamera2).
 
-Runs in background threads. A failure here must never affect the servos.
+Runs in an isolated low-priority subprocess (via CameraProcess) or standalone
+so camera capture, encoding, and HTTP I/O never contend with servo PWM timing.
 """
+import argparse
+import ctypes
 import io
+import os
+import signal
 import socket
+import subprocess
+import sys
 import threading
 import time
 from http import server
+from pathlib import Path
 from socketserver import ThreadingMixIn
 
 
@@ -146,7 +154,7 @@ class CameraStream:
         shown = _local_ip() if self.host == "0.0.0.0" else self.host
         print(f"Camera stream: http://{shown}:{self.port}/  "
               f"({self.width}x{self.height} @ {self.fps} fps; "
-              f"no password, keep it on a trusted network)")
+              f"no password, keep it on a trusted network)", flush=True)
 
     def stop(self):
         if self.httpd is not None:
@@ -170,8 +178,170 @@ class CameraStream:
             self.cam = None
 
 
-if __name__ == "__main__":
-    stream = CameraStream()
+def _parse_cpus(spec):
+    if not spec:
+        return None
+    cpus = {int(part.strip()) for part in spec.split(",") if part.strip()}
+    return cpus or None
+
+
+def _apply_low_priority(cpus=None, nice_value=15):
+    """Demote this process before libcamera/picamera2 spawns worker threads."""
+    if hasattr(os, "sched_setscheduler") and hasattr(os, "SCHED_OTHER"):
+        try:
+            os.sched_setscheduler(0, os.SCHED_OTHER, os.sched_param(0))
+        except OSError:
+            pass
+
+    if cpus and hasattr(os, "sched_setaffinity"):
+        try:
+            os.sched_setaffinity(0, cpus)
+        except OSError as error:
+            print(f"Camera CPU affinity note: {error}", file=sys.stderr)
+
+    if nice_value and hasattr(os, "nice"):
+        try:
+            os.nice(nice_value)
+        except OSError as error:
+            print(f"Camera nice note: {error}", file=sys.stderr)
+
+
+def _bind_parent_death(parent_pid):
+    """Ensure the camera child exits automatically if the parent dies."""
+    if not parent_pid or not sys.platform.startswith("linux"):
+        return
+    try:
+        libc = ctypes.CDLL("libc.so.6")
+        PR_SET_PDEATHSIG = 1
+        libc.prctl(PR_SET_PDEATHSIG, signal.SIGTERM)
+        if os.getppid() != parent_pid:
+            raise SystemExit(0)
+    except OSError:
+        pass
+
+
+class CameraProcess:
+    """Runs CameraStream in an isolated, low-priority subprocess pinned away
+    from the servo PWM CPU core so video never induces servo jitter."""
+
+    def __init__(self, width=640, height=480, fps=15, port=8080,
+                 host="0.0.0.0", flip=False, cpus=None, nice=15):
+        if not (160 <= width <= 1920 and 120 <= height <= 1080):
+            raise ValueError("Camera size out of range")
+        if not 1 <= fps <= 30:
+            raise ValueError("Camera fps must be 1-30")
+        if not 1024 <= port <= 65535:
+            raise ValueError("Camera port must be 1024-65535")
+
+        self.width, self.height, self.fps = width, height, fps
+        self.port, self.host, self.flip = port, host, flip
+        self.nice = nice
+        if cpus is None:
+            count = os.cpu_count() or 1
+            cpus = list(range(count - 1)) if count >= 2 else []
+        self.cpus = list(cpus)
+        self.proc = None
+        self._reader = None
+
+    def start(self, timeout=8.0):
+        cmd = [
+            sys.executable, "-u", str(Path(__file__).resolve()),
+            "--width", str(self.width),
+            "--height", str(self.height),
+            "--fps", str(self.fps),
+            "--port", str(self.port),
+            "--host", str(self.host),
+            "--nice", str(self.nice),
+            "--parent-pid", str(os.getpid()),
+        ]
+        if self.flip:
+            cmd.append("--flip")
+        if self.cpus:
+            cmd.extend(["--cpus", ",".join(str(c) for c in self.cpus)])
+
+        ready = threading.Event()
+        lines = []
+
+        self.proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        )
+
+        def _drain():
+            try:
+                for line in self.proc.stdout:
+                    text = line.rstrip()
+                    lines.append(text)
+                    if text.startswith("Camera stream:"):
+                        print(text, flush=True)
+                        ready.set()
+            except Exception:
+                pass
+            finally:
+                ready.set()
+
+        self._reader = threading.Thread(target=_drain, daemon=True)
+        self._reader.start()
+
+        ready.wait(timeout=timeout)
+        if self.proc.poll() is not None:
+            detail = " | ".join(lines[-5:]) if lines else f"exit code {self.proc.returncode}"
+            self.stop()
+            raise RuntimeError(f"Camera subprocess failed: {detail}")
+
+        if self.cpus:
+            cpu_str = ",".join(str(c) for c in self.cpus)
+            print(f"Camera isolated in subprocess (CPUs {cpu_str}, nice +{self.nice})")
+
+    def stop(self):
+        if self.proc is None:
+            return
+        try:
+            if self.proc.poll() is None:
+                self.proc.terminate()
+                try:
+                    self.proc.wait(timeout=3.0)
+                except subprocess.TimeoutExpired:
+                    self.proc.kill()
+                    self.proc.wait(timeout=1.0)
+        finally:
+            if self.proc.stdout is not None:
+                try:
+                    self.proc.stdout.close()
+                except Exception:
+                    pass
+            self.proc = None
+
+
+def _main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--width", type=int, default=640)
+    parser.add_argument("--height", type=int, default=480)
+    parser.add_argument("--fps", type=int, default=15)
+    parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--flip", action="store_true")
+    parser.add_argument("--cpus", default="", help="comma-separated CPU cores")
+    parser.add_argument("--nice", type=int, default=0)
+    parser.add_argument("--parent-pid", type=int, default=0)
+    args = parser.parse_args()
+
+    _bind_parent_death(args.parent_pid)
+    _apply_low_priority(_parse_cpus(args.cpus), args.nice)
+
+    def _on_signal(*_):
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGTERM, _on_signal)
+    signal.signal(signal.SIGHUP, _on_signal)
+
+    stream = CameraStream(
+        args.width, args.height, args.fps,
+        args.port, args.host, args.flip,
+    )
     stream.start()
     try:
         while True:
@@ -180,3 +350,7 @@ if __name__ == "__main__":
         pass
     finally:
         stream.stop()
+
+
+if __name__ == "__main__":
+    _main()

@@ -184,6 +184,30 @@ class Robot:
             print(f"Servo close error: {error}")
 
 
+def configure_servo_realtime(rt_prio=60):
+    """Pin servo PWM to the dedicated last CPU core and request SCHED_FIFO
+    so camera/system activity cannot jitter lgpio's software PWM thread."""
+    count = os.cpu_count() or 1
+    if count >= 2 and hasattr(os, "sched_setaffinity"):
+        servo_cpu = count - 1
+        try:
+            os.sched_setaffinity(0, {servo_cpu})
+            print(f"Servo controller pinned to dedicated CPU {servo_cpu}")
+        except OSError as error:
+            print(f"CPU pinning skipped: {error}")
+
+    if rt_prio > 0 and hasattr(os, "sched_setscheduler") and hasattr(os, "SCHED_FIFO"):
+        try:
+            os.sched_setscheduler(0, os.SCHED_FIFO, os.sched_param(rt_prio))
+            print(f"Real-time servo priority enabled (SCHED_FIFO {rt_prio})")
+        except PermissionError:
+            print("Real-time SCHED_FIFO skipped (no rtprio permission; "
+                  "CPU isolation still active). For lowest jitter, run with "
+                  "'sudo python3 xbox_main.py --camera' or grant pi rtprio.")
+        except OSError as error:
+            print(f"Real-time SCHED_FIFO skipped: {error}")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--duration", type=float, default=4.0,
@@ -200,6 +224,8 @@ def main():
     parser.add_argument("--camera-fps", type=int, default=15)
     parser.add_argument("--camera-flip", action="store_true",
                         help="rotate the image 180 degrees")
+    parser.add_argument("--rt-prio", type=int, default=60,
+                        help="SCHED_FIFO priority for servo PWM (0 to disable)")
     args = parser.parse_args()
 
     if not math.isfinite(args.duration) or args.duration <= 0:
@@ -253,13 +279,15 @@ def main():
                 import camera_stream
                 width, height = (int(v) for v in
                                  args.camera_size.lower().split("x"))
-                camera = camera_stream.CameraStream(
+                camera = camera_stream.CameraProcess(
                     width, height, args.camera_fps,
                     args.camera_port, args.camera_host, args.camera_flip)
                 camera.start()
             except Exception as error:
                 print(f"Camera unavailable, continuing without video: {error}")
                 camera = None
+
+        configure_servo_realtime(rt_prio=args.rt_prio)
 
         servo = ServoController(config_file=CONFIG, live=True, coordinated=True)
         servo.backend.auto_feed = False   # only valid controller link keeps it alive
