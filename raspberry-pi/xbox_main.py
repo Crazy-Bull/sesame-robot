@@ -7,6 +7,7 @@ import os
 import select
 import signal
 import threading
+import time
 from pathlib import Path
 
 from controller import XboxController
@@ -207,12 +208,40 @@ def configure_servo_realtime(rt_prio=0):
             print(f"Real-time SCHED_FIFO skipped: {error}")
 
 
+def wait_for_xbox(poll_s=1.0):
+    announced = False
+    while True:
+        try:
+            return XboxController()
+        except RuntimeError:
+            if not announced:
+                print("Waiting for Xbox controller via Bluetooth...", flush=True)
+                announced = True
+            time.sleep(poll_s)
+
+
+def wait_for_servo(config_file, poll_s=1.0):
+    announced = False
+    while True:
+        try:
+            return ServoController(
+                config_file=config_file, live=True, coordinated=True
+            )
+        except RuntimeError as error:
+            if not announced:
+                print(f"Waiting for pigpiod: {error}", flush=True)
+                announced = True
+            time.sleep(poll_s)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--duration", type=float, default=4.0,
                         help="seconds for the stand and rest ramps")
     parser.add_argument("--check-motions", action="store_true",
                         help="dry-run every motion against the limits, then exit")
+    parser.add_argument("--auto", action="store_true",
+                        help="unattended boot mode: skip YES prompt and wait for controller/pigpiod")
     parser.add_argument("--camera", action="store_true",
                         help="stream the Pi camera as MJPEG over HTTP")
     parser.add_argument("--camera-port", type=int, default=8080)
@@ -265,7 +294,10 @@ def main():
     print("  Hold RB + D-Pad: Up=shrug  Down=crouch  Left=cute  Right=point")
     print("  Left Stick=walk  RT=walk speed boost  Start/LT=STOP PWM and exit")
 
-    if input("Type YES to connect and energize: ").strip() != "YES":
+    if args.auto:
+        print("Auto mode: servos stay OFF (0 us) until A (stand) is pressed.",
+              flush=True)
+    elif input("Type YES to connect and energize: ").strip() != "YES":
         print("Aborted.")
         return
 
@@ -275,8 +307,6 @@ def main():
     camera = None
 
     try:
-        xbox = XboxController()
-
         if args.camera:
             try:
                 import camera_stream
@@ -290,9 +320,15 @@ def main():
                 print(f"Camera unavailable, continuing without video: {error}")
                 camera = None
 
+        xbox = wait_for_xbox() if args.auto else XboxController()
+
         configure_servo_realtime(rt_prio=args.rt_prio)
 
-        servo = ServoController(config_file=CONFIG, live=True, coordinated=True)
+        servo = (
+            wait_for_servo(CONFIG)
+            if args.auto
+            else ServoController(config_file=CONFIG, live=True, coordinated=True)
+        )
         servo.backend.auto_feed = False   # only valid controller link keeps it alive
 
         gait = GaitEngine(servo)
