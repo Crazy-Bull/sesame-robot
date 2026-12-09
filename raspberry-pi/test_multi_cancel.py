@@ -1,31 +1,41 @@
-import lgpio
+import os
 import time
+import pigpio
 
 PINS = [17, 18, 27, 22, 23, 24, 16, 26]
 
-handle = lgpio.gpiochip_open(0)
+host = os.environ.get("PIGPIO_ADDR", "127.0.0.1")
+port = int(os.environ.get("PIGPIO_PORT", 8888))
+pi = pigpio.pi(host, port)
+if not pi.connected:
+    raise RuntimeError(
+        f"Cannot connect to pigpiod at {host}:{port}. "
+        f"Start it with: sudo pigpiod -n 127.0.0.1"
+    )
+
 claimed = []
 errors = []
 
 try:
     for gpio in PINS:
-        lgpio.gpio_claim_output(handle, gpio, 0)
+        pi.set_mode(gpio, pigpio.OUTPUT)
+        pi.write(gpio, 0)
         claimed.append(gpio)
 
     for gpio in claimed:
-        lgpio.tx_servo(handle, gpio, 1500, 50, 0, 25)
+        pi.set_servo_pulsewidth(gpio, 1500)
 
     time.sleep(0.1)
 
     for gpio in claimed:
-        print(f"GPIO {gpio}: Busy="
-              f"{lgpio.tx_busy(handle, gpio, lgpio.TX_PWM)}")
+        print(f"GPIO {gpio}: Pulse="
+              f"{pi.get_servo_pulsewidth(gpio)} us")
 
 finally:
     try:
         for gpio in claimed:
             try:
-                lgpio.tx_servo(handle, gpio, 0, 50)
+                pi.set_servo_pulsewidth(gpio, 0)
             except Exception as error:
                 errors.append((gpio, str(error)))
 
@@ -33,20 +43,20 @@ finally:
 
         for gpio in claimed:
             try:
-                busy = lgpio.tx_busy(handle, gpio, lgpio.TX_PWM)
-                print(f"GPIO {gpio}: Final Busy={busy}")
+                pulse = pi.get_servo_pulsewidth(gpio)
+                print(f"GPIO {gpio}: Final Pulse={pulse} us")
 
-                if busy != 0:
+                if pulse != 0:
                     raise RuntimeError("Cancellation failed")
 
-                lgpio.gpio_write(handle, gpio, 0)
-                lgpio.gpio_free(handle, gpio)
+                pi.write(gpio, 0)
+                pi.set_mode(gpio, pigpio.INPUT)
 
             except Exception as error:
                 errors.append((gpio, str(error)))
 
     finally:
-        lgpio.gpiochip_close(handle)
+        pi.stop()
 
 if errors:
     raise RuntimeError(errors)

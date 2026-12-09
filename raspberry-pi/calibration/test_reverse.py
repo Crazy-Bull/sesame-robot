@@ -1,24 +1,34 @@
 import json
-import lgpio
+import os
 import time
 from pathlib import Path
+import pigpio
 
 with open(Path(__file__).parent / "servo_config.json") as f:
     config = json.load(f)
 
 servos = config["servos"]
-frequency = config["frequency"]
-chip = lgpio.gpiochip_open(config["gpiochip"])
+host = config.get("pigpio_host", os.environ.get("PIGPIO_ADDR", "127.0.0.1"))
+port = int(config.get("pigpio_port", os.environ.get("PIGPIO_PORT", 8888)))
+pi = pigpio.pi(host, port)
+if not pi.connected:
+    raise RuntimeError(
+        f"Cannot connect to pigpiod at {host}:{port}. "
+        f"Start it with: sudo pigpiod -n 127.0.0.1"
+    )
+
 pin = None
 selected = None
+
 
 def off():
     global pin
     if pin is not None:
-        lgpio.tx_pwm(chip, pin, 0, 0)
-        lgpio.gpio_write(chip, pin, 0)
-        lgpio.gpio_free(chip, pin)
+        pi.set_servo_pulsewidth(pin, 0)
+        pi.write(pin, 0)
+        pi.set_mode(pin, pigpio.INPUT)
         pin = None
+
 
 try:
     while True:
@@ -40,7 +50,8 @@ try:
             off()
             selected = name
             new_pin = servos[name]["gpio"]
-            lgpio.gpio_claim_output(chip, new_pin, 0)
+            pi.set_mode(new_pin, pigpio.OUTPUT)
+            pi.write(new_pin, 0)
             pin = new_pin
             print(f"Selected {name}: GPIO {pin}")
         elif cmd in ("pulse", "center"):
@@ -55,18 +66,17 @@ try:
             if not 1250 <= pulse <= 1750:
                 print("Outside initial bench-test range")
                 continue
-            duty = pulse * frequency / 10000
             try:
-                lgpio.tx_pwm(chip, pin, frequency, duty)
+                pi.set_servo_pulsewidth(pin, pulse)
                 print(f"{selected}: {pulse} us")
                 time.sleep(1)
             finally:
-                lgpio.tx_pwm(chip, pin, 0, 0)
-                lgpio.gpio_write(chip, pin, 0)
+                pi.set_servo_pulsewidth(pin, 0)
+                pi.write(pin, 0)
         else:
             print("Commands: select, pulse, center, off, quit")
 except KeyboardInterrupt:
     pass
 finally:
     off()
-    lgpio.gpiochip_close(chip)
+    pi.stop()

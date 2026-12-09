@@ -1,5 +1,28 @@
+import os
 import threading
 import time
+
+
+def connect_pigpio(config=None):
+    """Connect to the local pigpiod daemon over IPv4 loopback."""
+    import pigpio
+
+    cfg = config or {}
+    host = cfg.get("pigpio_host", os.environ.get("PIGPIO_ADDR", "127.0.0.1"))
+    port = int(cfg.get("pigpio_port", os.environ.get("PIGPIO_PORT", 8888)))
+
+    pi = pigpio.pi(host, port)
+    if not pi.connected:
+        try:
+            pi.stop()
+        except Exception:
+            pass
+        raise RuntimeError(
+            f"Cannot connect to pigpiod at {host}:{port}. "
+            f"Start it on the Pi with: sudo pigpiod -n 127.0.0.1"
+        )
+
+    return pigpio, pi
 
 
 class PWMBackend:
@@ -53,14 +76,13 @@ class DryRunBackend(PWMBackend):
             self.outputs[gpio] = 0
 
 
-class LGPIOBackend(PWMBackend):
+class PigpioBackend(PWMBackend):
+    """Single-channel finite-duration bench test output via pigpio DMA."""
 
     def __init__(self, config):
         super().__init__(config)
 
-        import lgpio
-
-        self.lgpio = lgpio
+        self.pigpio, self.pi = connect_pigpio(config)
         self.frequency = config["frequency"]
 
         self.outputs = {
@@ -68,16 +90,12 @@ class LGPIOBackend(PWMBackend):
             for servo in config["servos"].values()
         }
 
-        self.handle = lgpio.gpiochip_open(
-            config["gpiochip"]
-        )
-
         self.claimed = set()
 
     def set_pulse(self, gpio, pulse_us):
 
-        if self.handle is None:
-            raise RuntimeError("Backend closed")
+        if self.pi is None or not self.pi.connected:
+            raise RuntimeError("Backend closed or disconnected from pigpiod")
 
         if gpio not in self.outputs:
             raise ValueError("Unknown GPIO")
@@ -97,76 +115,56 @@ class LGPIOBackend(PWMBackend):
                 "Another channel is active"
             )
 
-        duty = pulse_us * self.frequency / 10000
-
-        self.lgpio.gpio_claim_output(
-            self.handle, gpio, 0
-        )
-
+        self.pi.set_mode(gpio, self.pigpio.OUTPUT)
+        self.pi.write(gpio, 0)
         self.claimed.add(gpio)
 
         try:
-            self.lgpio.tx_pwm(
-                self.handle,
-                gpio,
-                self.frequency,
-                duty,
-                0,
-                25
-            )
-
-            self.outputs[gpio] = pulse_us
-
-            time.sleep(0.6)
-
+            self.pi.set_servo_pulsewidth(gpio, int(pulse_us))
+            self.outputs[gpio] = int(pulse_us)
+            time.sleep(0.5)
         finally:
             self.disable(gpio)
 
     def disable(self, gpio):
 
         if gpio in self.claimed:
-
             try:
-                self.lgpio.gpio_write(
-                    self.handle, gpio, 0
-                )
-
+                if self.pi is not None and self.pi.connected:
+                    self.pi.set_servo_pulsewidth(gpio, 0)
+                    self.pi.write(gpio, 0)
+                    self.pi.set_mode(gpio, self.pigpio.INPUT)
             finally:
-                self.lgpio.gpio_free(
-                    self.handle, gpio
-                )
-
                 self.claimed.discard(gpio)
 
         self.outputs[gpio] = 0
 
     def close(self):
 
-        if self.handle is None:
+        if self.pi is None:
             return
 
         try:
             for gpio in list(self.claimed):
                 self.disable(gpio)
-
         finally:
-            self.lgpio.gpiochip_close(self.handle)
-            self.handle = None
+            try:
+                self.pi.stop()
+            finally:
+                self.pi = None
 
 
 class CoordinatedPWMBackend(PWMBackend):
-    """Continuous multi-channel output via lgpio.tx_servo, with a
+    """Continuous multi-channel hardware-DMA servo output via pigpio, with a
     software watchdog that stops all PWM if no valid update/feed arrives."""
 
-    HARD_MIN_US = 500     # tx_servo's valid range
+    HARD_MIN_US = 500     # pigpio.set_servo_pulsewidth valid range
     HARD_MAX_US = 2500
 
     def __init__(self, config, watchdog_s=1.0):
         super().__init__(config)
 
-        import lgpio
-
-        self.lgpio = lgpio
+        self.pigpio, self.pi = connect_pigpio(config)
         self.frequency = config["frequency"]
 
         self.outputs = {
@@ -185,7 +183,6 @@ class CoordinatedPWMBackend(PWMBackend):
         }
 
         self.claimed = set()
-        self.handle = None
 
         self.watchdog_s = watchdog_s
         self.auto_feed = True   # False: only explicit feed() keeps the watchdog alive
@@ -193,11 +190,6 @@ class CoordinatedPWMBackend(PWMBackend):
         self._lock = threading.RLock()
         self._last_feed = time.monotonic()
         self._closing = threading.Event()
-
-        handle = lgpio.gpiochip_open(config["gpiochip"])
-        if not isinstance(handle, int) or handle < 0:
-            raise RuntimeError(f"gpiochip_open failed: {handle}")
-        self.handle = handle
 
         self._thread = threading.Thread(target=self._watch, daemon=True)
         self._thread.start()
@@ -221,7 +213,7 @@ class CoordinatedPWMBackend(PWMBackend):
         while not self._closing.wait(0.1):
             with self._lock:
 
-                if self.handle is None:
+                if self.pi is None:
                     return
 
                 stale = time.monotonic() - self._last_feed > self.watchdog_s
@@ -258,20 +250,15 @@ class CoordinatedPWMBackend(PWMBackend):
                 f"GPIO {gpio}: {pulse_us} us outside {low}-{high}"
             )
 
-    def check_result(self, result, operation):
-
-        if result < 0:
-            raise RuntimeError(f"{operation} failed: {result}")
-
-        return result
+    def _ensure_connected(self):
+        if self.pi is None or not self.pi.connected:
+            raise RuntimeError("Backend closed or disconnected from pigpiod")
 
     def set_pulse(self, gpio, pulse_us):
 
         with self._lock:
 
-            if self.handle is None:
-                raise RuntimeError("Backend closed")
-
+            self._ensure_connected()
             self.validate_pulse(gpio, pulse_us)
 
             if pulse_us == 0:
@@ -282,20 +269,11 @@ class CoordinatedPWMBackend(PWMBackend):
                 raise RuntimeError("Watchdog tripped: call rearm()")
 
             if gpio not in self.claimed:
-                self.check_result(
-                    self.lgpio.gpio_claim_output(self.handle, gpio, 0),
-                    "Claim output"
-                )
+                self.pi.set_mode(gpio, self.pigpio.OUTPUT)
+                self.pi.write(gpio, 0)
                 self.claimed.add(gpio)
 
-            self.check_result(
-                self.lgpio.tx_servo(
-                    self.handle, gpio, int(pulse_us),
-                    self.frequency, 0, 0      # cycles=0: continuous
-                ),
-                "Transmit servo"
-            )
-
+            self.pi.set_servo_pulsewidth(gpio, int(pulse_us))
             self.outputs[gpio] = int(pulse_us)
 
             if self.auto_feed:
@@ -304,30 +282,25 @@ class CoordinatedPWMBackend(PWMBackend):
     # ---------- shutdown ----------
 
     def _cancel(self, gpio):
-        self.check_result(
-            self.lgpio.tx_servo(self.handle, gpio, 0, self.frequency),
-            "Cancel servo"
-        )
+        self._ensure_connected()
+        self.pi.set_servo_pulsewidth(gpio, 0)
 
     def _release(self, gpio):
-        # outputs[] is zeroed only after Busy confirms the PWM stopped
-        busy = self.lgpio.tx_busy(
-            self.handle, gpio, self.lgpio.TX_PWM
-        )
+        # outputs[] is zeroed only after pigpiod confirms pulsewidth is 0
+        self._ensure_connected()
+        pulse = self.pi.get_servo_pulsewidth(gpio)
 
-        if busy != 0:
-            raise RuntimeError(f"GPIO {gpio}: cancellation not confirmed")
+        if pulse != 0:
+            raise RuntimeError(
+                f"GPIO {gpio}: cancellation not confirmed ({pulse} us)"
+            )
 
         self.outputs[gpio] = 0
 
         try:
-            self.check_result(
-                self.lgpio.gpio_write(self.handle, gpio, 0), "GPIO write"
-            )
+            self.pi.write(gpio, 0)
         finally:
-            self.check_result(
-                self.lgpio.gpio_free(self.handle, gpio), "GPIO free"
-            )
+            self.pi.set_mode(gpio, self.pigpio.INPUT)
             self.claimed.discard(gpio)
 
     def disable(self, gpio):
@@ -379,13 +352,13 @@ class CoordinatedPWMBackend(PWMBackend):
 
         with self._lock:
 
-            if self.handle is None:
+            if self.pi is None:
                 return
 
             try:
                 self.disable_all()
             finally:
                 try:
-                    self.lgpio.gpiochip_close(self.handle)
+                    self.pi.stop()
                 finally:
-                    self.handle = None
+                    self.pi = None

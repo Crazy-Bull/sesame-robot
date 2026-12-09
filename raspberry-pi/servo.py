@@ -3,7 +3,7 @@ import math
 from pathlib import Path
 from pwm_backend import (
     DryRunBackend,
-    LGPIOBackend,
+    PigpioBackend,
     CoordinatedPWMBackend
 )
 
@@ -53,7 +53,7 @@ class ServoController:
             self.backend = CoordinatedPWMBackend(self.config)
         elif live:
             self.mode = "LIVE BENCH"
-            self.backend = LGPIOBackend(self.config)
+            self.backend = PigpioBackend(self.config)
         else:
             self.mode = "DRY RUN"
             self.backend = DryRunBackend(self.config)

@@ -184,9 +184,9 @@ class Robot:
             print(f"Servo close error: {error}")
 
 
-def configure_servo_realtime(rt_prio=60):
-    """Pin servo PWM to the dedicated last CPU core and request SCHED_FIFO
-    so camera/system activity cannot jitter lgpio's software PWM thread."""
+def configure_servo_realtime(rt_prio=0):
+    """Pin servo control to the dedicated last CPU core so camera/system
+    activity stays off the control loop; optional SCHED_FIFO if requested."""
     count = os.cpu_count() or 1
     if count >= 2 and hasattr(os, "sched_setaffinity"):
         servo_cpu = count - 1
@@ -199,11 +199,10 @@ def configure_servo_realtime(rt_prio=60):
     if rt_prio > 0 and hasattr(os, "sched_setscheduler") and hasattr(os, "SCHED_FIFO"):
         try:
             os.sched_setscheduler(0, os.SCHED_FIFO, os.sched_param(rt_prio))
-            print(f"Real-time servo priority enabled (SCHED_FIFO {rt_prio})")
+            print(f"Real-time control priority enabled (SCHED_FIFO {rt_prio})")
         except PermissionError:
             print("Real-time SCHED_FIFO skipped (no rtprio permission; "
-                  "CPU isolation still active). For lowest jitter, run with "
-                  "'sudo python3 xbox_main.py --camera' or grant pi rtprio.")
+                  "pigpio DMA and CPU isolation still active).")
         except OSError as error:
             print(f"Real-time SCHED_FIFO skipped: {error}")
 
@@ -224,8 +223,8 @@ def main():
     parser.add_argument("--camera-fps", type=int, default=15)
     parser.add_argument("--camera-flip", action="store_true",
                         help="rotate the image 180 degrees")
-    parser.add_argument("--rt-prio", type=int, default=60,
-                        help="SCHED_FIFO priority for servo PWM (0 to disable)")
+    parser.add_argument("--rt-prio", type=int, default=0,
+                        help="optional SCHED_FIFO priority (0 = disabled; pigpio uses hardware DMA)")
     args = parser.parse_args()
 
     if not math.isfinite(args.duration) or args.duration <= 0:

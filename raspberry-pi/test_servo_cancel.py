@@ -1,29 +1,41 @@
-import lgpio
+import os
 import time
+import pigpio
 
 gpio = 17
-handle = lgpio.gpiochip_open(0)
+host = os.environ.get("PIGPIO_ADDR", "127.0.0.1")
+port = int(os.environ.get("PIGPIO_PORT", 8888))
+pi = pigpio.pi(host, port)
+if not pi.connected:
+    raise RuntimeError(
+        f"Cannot connect to pigpiod at {host}:{port}. "
+        f"Start it with: sudo pigpiod -n 127.0.0.1"
+    )
 
 try:
-    lgpio.gpio_claim_output(handle, gpio, 0)
+    pi.set_mode(gpio, pigpio.OUTPUT)
+    pi.write(gpio, 0)
 
-    lgpio.tx_servo(handle, gpio, 1500, 50, 0, 25)
+    pi.set_servo_pulsewidth(gpio, 1500)
     time.sleep(0.1)
 
     print("Before cancellation:",
-          lgpio.tx_busy(handle, gpio, lgpio.TX_PWM))
+          pi.get_servo_pulsewidth(gpio))
 
-    lgpio.tx_servo(handle, gpio, 0, 50)
+    pi.set_servo_pulsewidth(gpio, 0)
     time.sleep(0.05)
 
-    busy = lgpio.tx_busy(handle, gpio, lgpio.TX_PWM)
+    pulse = pi.get_servo_pulsewidth(gpio)
 
-    print("After cancellation:", busy)
+    print("After cancellation:", pulse)
 
-    if busy != 0:
+    if pulse != 0:
         raise RuntimeError("Cancellation failed")
+
+    pi.write(gpio, 0)
+    pi.set_mode(gpio, pigpio.INPUT)
 
     print("Cancellation API test passed")
 
 finally:
-    lgpio.gpiochip_close(handle)
+    pi.stop()
