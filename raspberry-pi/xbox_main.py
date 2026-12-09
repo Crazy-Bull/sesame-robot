@@ -333,7 +333,7 @@ def main():
                     if event[0] == "button" and event[2] == 1:
                         from evdev import ecodes
                         code = event[1]
-                        if code != ecodes.BTN_TR:
+                        if code != mapper.SHIFT_CODE:
                             name = ecodes.KEY.get(code, str(code))
                             print(f"Unmapped button: {name} ({code})")
                     continue
