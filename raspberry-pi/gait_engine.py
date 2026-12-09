@@ -21,13 +21,20 @@ class GaitEngine:
         self.worker = None
         self.frame_delay = 0.1
         self.motor_delay = 0.02
+        self.speed_scale = 1.0
 
-    def play_events(self, events):
+    def set_speed(self, trigger):
+        """Scale continuous walking speed from 1.0x (trigger=0) to 1.6x (trigger=1)."""
+        clamped = max(0.0, min(1.0, float(trigger)))
+        self.speed_scale = 1.0 + 0.6 * clamped
+
+    def play_events(self, events, scale_timing=False):
         for event in events:
 
             if self.cancel.is_set():
                 return False
 
+            scale = self.speed_scale if scale_timing else 1.0
             kind = event[0]
 
             if kind == "servo":
@@ -36,15 +43,15 @@ class GaitEngine:
 
                 self.controller.set_angle(name, angle)
 
-                if self.cancel.wait(self.motor_delay):
+                if self.cancel.wait(self.motor_delay / scale):
                     return False
 
             elif kind == "wait":
-                if self.cancel.wait(event[1] / 1000):
+                if self.cancel.wait((event[1] / 1000) / scale):
                     return False
 
             elif kind == "frame":
-                if self.cancel.wait(self.frame_delay):
+                if self.cancel.wait(self.frame_delay / scale):
                     return False
 
             elif kind == "face":
@@ -55,12 +62,17 @@ class GaitEngine:
     def execute(self, command):
         try:
             motion = self.motions[command]
+            is_continuous = command in self.CONTINUOUS
 
-            completed = self.play_events(motion["intro"])
+            completed = self.play_events(
+                motion["intro"], scale_timing=is_continuous
+            )
 
-            if command in self.CONTINUOUS:
+            if is_continuous:
                 while completed and not self.cancel.is_set():
-                    completed = self.play_events(motion["loop"])
+                    completed = self.play_events(
+                        motion["loop"], scale_timing=True
+                    )
 
         except Exception as error:
             print(f"Movement error: {error}")

@@ -258,8 +258,12 @@ def main():
     print(" - robot lifted, feet off the ground")
     print(" - every joint hand-posed to REST (90 deg); first pulse snaps there")
     print(" - servo supply on, supervisor's hand on its disconnect")
-    print("Controls: stand / rest buttons as in command_mapper.py; "
-          "Start or left trigger = stop PWM and exit")
+    print("Controls:")
+    print("  A=stand  B=rest  Y=wave  X=dance  LB=high_five  R3=dead")
+    print("  D-Pad: Up=stretch  Down=sit  Left=bow  Right=pushup")
+    print("  Hold RB + Y=shake  X=crab  LB=swim  R3=worm")
+    print("  Hold RB + D-Pad: Up=shrug  Down=crouch  Left=cute  Right=point")
+    print("  Left Stick=walk  RT=walk speed boost  Start/LT=STOP PWM and exit")
 
     if input("Type YES to connect and energize: ").strip() != "YES":
         print("Aborted.")
@@ -344,7 +348,7 @@ def main():
                     gait.stop()
 
                 elif command.startswith("speed:"):
-                    pass
+                    gait.set_speed(float(command.split(":", 1)[1]))
 
                 elif command in gait.motions:
                     print(f"Executing: {command}")
