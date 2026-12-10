@@ -1,12 +1,4 @@
 
-"""
-Original Sesame movement definitions.
-
-Angles use the original firmware's coordinate
-system and have not been mechanically validated
-on the Raspberry Pi version.
-"""
-
 SERVO_ORDER = (
     "R1", "R2", "L1", "L2",
     "R4", "R3", "L3", "L4"

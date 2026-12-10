@@ -2,34 +2,30 @@ from evdev import ecodes
 
 
 class CommandMapper:
-    # Verified Linux hid-microsoft Bluetooth mapping for Xbox One S (045E:02FD):
-    #   A=304 (BTN_SOUTH), B=305 (BTN_EAST), X=306 (BTN_C), Y=307 (BTN_NORTH),
-    #   LB=308 (BTN_WEST), RB=309 (BTN_Z), View=310 (BTN_TL),
-    #   Start=311 (BTN_TR), L3=312 (BTN_TL2), R3=313 (BTN_TR2)
-    SHIFT_CODE = ecodes.BTN_Z  # 309 (physical RB)
+    SHIFT_CODE = ecodes.BTN_Z  # RB
 
     NORMAL_BUTTONS = {
-        ecodes.BTN_SOUTH: "stand",      # 304: A
-        ecodes.BTN_EAST: "rest",        # 305: B
-        ecodes.BTN_C: "dance",          # 306: X
-        ecodes.BTN_NORTH: "wave",       # 307: Y
-        ecodes.BTN_WEST: "high_five",   # 308: LB
-        ecodes.BTN_TR: "stop",          # 311: Start
-        ecodes.BTN_START: "stop",       # 315: Start fallback
-        ecodes.BTN_TR2: "dead",         # 313: R3
-        ecodes.BTN_THUMBR: "dead",      # 318: R3 fallback
+        ecodes.BTN_SOUTH: "stand",    # A
+        ecodes.BTN_EAST: "rest",      # B
+        ecodes.BTN_C: "dance",        # X
+        ecodes.BTN_NORTH: "wave",     # Y
+        ecodes.BTN_WEST: "high_five", # LB
+        ecodes.BTN_TR: "stop",        # Start
+        ecodes.BTN_START: "stop",
+        ecodes.BTN_TR2: "dead",       # R3
+        ecodes.BTN_THUMBR: "dead",
     }
 
     SHIFT_BUTTONS = {
-        ecodes.BTN_SOUTH: "stand",      # 304: RB + A
-        ecodes.BTN_EAST: "rest",        # 305: RB + B
-        ecodes.BTN_C: "crab",           # 306: RB + X
-        ecodes.BTN_NORTH: "shake",      # 307: RB + Y
-        ecodes.BTN_WEST: "swim",        # 308: RB + LB
-        ecodes.BTN_TR: "stop",          # 311: RB + Start
-        ecodes.BTN_START: "stop",       # 315: Start fallback
-        ecodes.BTN_TR2: "worm",         # 313: RB + R3
-        ecodes.BTN_THUMBR: "worm",      # 318: R3 fallback
+        ecodes.BTN_SOUTH: "stand",
+        ecodes.BTN_EAST: "rest",
+        ecodes.BTN_C: "crab",
+        ecodes.BTN_NORTH: "shake",
+        ecodes.BTN_WEST: "swim",
+        ecodes.BTN_TR: "stop",
+        ecodes.BTN_START: "stop",
+        ecodes.BTN_TR2: "worm",
+        ecodes.BTN_THUMBR: "worm",
     }
 
     NORMAL_DPAD = {

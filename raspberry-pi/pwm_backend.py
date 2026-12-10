@@ -4,7 +4,6 @@ import time
 
 
 def connect_pigpio(config=None):
-    """Connect to the local pigpiod daemon over IPv4 loopback."""
     import pigpio
 
     cfg = config or {}
@@ -77,7 +76,6 @@ class DryRunBackend(PWMBackend):
 
 
 class PigpioBackend(PWMBackend):
-    """Single-channel finite-duration bench test output via pigpio DMA."""
 
     def __init__(self, config):
         super().__init__(config)
@@ -104,7 +102,6 @@ class PigpioBackend(PWMBackend):
             self.disable(gpio)
             return
 
-        # Previously tested bench positions only.
         if not 1500 <= pulse_us <= 1700:
             raise ValueError(
                 "Outside verified bench-test range"
@@ -155,10 +152,8 @@ class PigpioBackend(PWMBackend):
 
 
 class CoordinatedPWMBackend(PWMBackend):
-    """Continuous multi-channel hardware-DMA servo output via pigpio, with a
-    software watchdog that stops all PWM if no valid update/feed arrives."""
 
-    HARD_MIN_US = 500     # pigpio.set_servo_pulsewidth valid range
+    HARD_MIN_US = 500
     HARD_MAX_US = 2500
 
     def __init__(self, config, watchdog_s=1.0):
@@ -185,7 +180,7 @@ class CoordinatedPWMBackend(PWMBackend):
         self.claimed = set()
 
         self.watchdog_s = watchdog_s
-        self.auto_feed = True   # False: only explicit feed() keeps the watchdog alive
+        self.auto_feed = True
         self.tripped = False
         self._lock = threading.RLock()
         self._last_feed = time.monotonic()
@@ -194,10 +189,7 @@ class CoordinatedPWMBackend(PWMBackend):
         self._thread = threading.Thread(target=self._watch, daemon=True)
         self._thread.start()
 
-    # ---------- watchdog ----------
-
     def feed(self):
-        """Call only when updates/controller input are valid."""
         self._last_feed = time.monotonic()
 
     def rearm(self):
@@ -232,8 +224,6 @@ class CoordinatedPWMBackend(PWMBackend):
                         if now - last_report > 1.0:
                             print(f"WATCHDOG shutdown error (retrying): {error}")
                             last_report = now
-
-    # ---------- output ----------
 
     def validate_pulse(self, gpio, pulse_us):
 
@@ -279,15 +269,11 @@ class CoordinatedPWMBackend(PWMBackend):
             if self.auto_feed:
                 self.feed()
 
-    # ---------- shutdown ----------
-
     def _cancel(self, gpio):
         self._ensure_connected()
         self.pi.set_servo_pulsewidth(gpio, 0)
 
     def _release(self, gpio):
-        # outputs[] is zeroed only after pigpiod confirms pulsewidth is 0
-        # (pigpio raises "GPIO is not in use for servo pulses" once stopped)
         self._ensure_connected()
         try:
             pulse = self.pi.get_servo_pulsewidth(gpio)
@@ -323,7 +309,6 @@ class CoordinatedPWMBackend(PWMBackend):
             self._release(gpio)
 
     def disable_all(self):
-        """Cancel every channel, wait once, then confirm each one."""
 
         with self._lock:
 
@@ -347,8 +332,6 @@ class CoordinatedPWMBackend(PWMBackend):
                 raise RuntimeError(f"GPIO shutdown failures: {errors}")
 
     def close(self):
-
-        # Stop the watchdog first so it can't race the GPIO release.
         self._closing.set()
 
         if (self._thread.is_alive()

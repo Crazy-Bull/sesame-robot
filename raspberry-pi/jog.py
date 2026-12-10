@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Jog one joint to find its safe range. Robot lifted, supervisor present."""
 import json, math, select, shutil, sys, time
 from pathlib import Path
 
@@ -71,7 +70,7 @@ def main():
         return
 
     c = ServoController(config_file=CONFIG, live=True, coordinated=True)
-    c.servos[name]["min_angle"] = 0       # in memory only, for exploring
+    c.servos[name]["min_angle"] = 0
     c.servos[name]["max_angle"] = 180
 
     pos, step, lo, hi = 90.0, 5.0, None, None

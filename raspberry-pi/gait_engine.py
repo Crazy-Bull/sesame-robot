@@ -24,7 +24,6 @@ class GaitEngine:
         self.speed_scale = 1.0
 
     def set_speed(self, trigger):
-        """Scale continuous walking speed from 1.0x (trigger=0) to 1.6x (trigger=1)."""
         clamped = max(0.0, min(1.0, float(trigger)))
         self.speed_scale = 1.0 + 0.6 * clamped
 

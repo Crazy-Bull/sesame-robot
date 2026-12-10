@@ -57,7 +57,6 @@ def preview(controller, pose):
 
 
 def on_signal(*_):
-    # Raise in the main thread so the finally blocks stop motor output.
     raise KeyboardInterrupt
 
 
@@ -76,7 +75,6 @@ def main():
 
     pose = load_pose("stand")
 
-    # Dry-run preview always runs first
     preview_controller = ServoController(config_file=CONFIG)
     try:
         ready = preview(preview_controller, pose)

@@ -27,7 +27,6 @@ def on_signal(*_):
 
 
 def check_motions(motions, controller):
-    """Dry-run every servo event against the joint limits."""
     all_ok = True
 
     print(f"{'motion':14s} {'result':7s} max single-servo step")
@@ -70,7 +69,6 @@ def check_motions(motions, controller):
 
 
 def poll(xbox, timeout=0.1):
-    """Return pending controller events. Raises OSError if the device is gone."""
     ready, _, _ = select.select([xbox.device.fd], [], [], timeout)
     events = []
 
@@ -98,7 +96,7 @@ class Robot:
         self.gait = gait
         self.stand_ms = stand_ms
         self.rest_ms = rest_ms
-        self.pose = "OFF"          # OFF, BUSY, STANDING, REST
+        self.pose = "OFF"
         self.worker = None
         self.failed = False
 
@@ -186,8 +184,6 @@ class Robot:
 
 
 def pin_servo_cpu():
-    """Pin servo control to the dedicated last CPU core so camera/system
-    activity stays off the control loop (pigpio DMA handles PWM timing)."""
     count = os.cpu_count() or 1
     if count >= 2 and hasattr(os, "sched_setaffinity"):
         servo_cpu = count - 1
@@ -317,7 +313,7 @@ def main():
             if args.auto
             else ServoController(config_file=CONFIG, live=True, coordinated=True)
         )
-        servo.backend.auto_feed = False   # only valid controller link keeps it alive
+        servo.backend.auto_feed = False
 
         gait = GaitEngine(servo)
         standing = StandingController(servo)
@@ -339,7 +335,7 @@ def main():
                 print("Controller device is gone")
                 break
 
-            servo.feed()          # reached only while the link looks good
+            servo.feed()
 
             if servo.backend.tripped:
                 print("Watchdog tripped")

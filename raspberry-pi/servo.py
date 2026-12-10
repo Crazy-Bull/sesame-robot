@@ -240,7 +240,6 @@ class ServoController:
         return self.angles[name]
 
     def feed(self):
-        """Watchdog keep-alive. No-op for backends without a watchdog."""
         feed = getattr(self.backend, "feed", None)
         if feed:
             feed()

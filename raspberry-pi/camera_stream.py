@@ -1,8 +1,3 @@
-"""MJPEG camera stream for Sesame (Pi Camera via picamera2).
-
-Runs in an isolated low-priority subprocess (via CameraProcess) or standalone
-so camera capture, encoding, and HTTP I/O never contend with servo PWM timing.
-"""
 import argparse
 import ctypes
 import io
@@ -186,7 +181,6 @@ def _parse_cpus(spec):
 
 
 def _apply_low_priority(cpus=None, nice_value=15):
-    """Demote this process before libcamera/picamera2 spawns worker threads."""
     if hasattr(os, "sched_setscheduler") and hasattr(os, "SCHED_OTHER"):
         try:
             os.sched_setscheduler(0, os.SCHED_OTHER, os.sched_param(0))
@@ -207,7 +201,6 @@ def _apply_low_priority(cpus=None, nice_value=15):
 
 
 def _bind_parent_death(parent_pid):
-    """Ensure the camera child exits automatically if the parent dies."""
     if not parent_pid or not sys.platform.startswith("linux"):
         return
     try:
@@ -221,8 +214,6 @@ def _bind_parent_death(parent_pid):
 
 
 class CameraProcess:
-    """Runs CameraStream in an isolated, low-priority subprocess pinned away
-    from the servo PWM CPU core so video never induces servo jitter."""
 
     def __init__(self, width=640, height=480, fps=15, port=8080,
                  host="0.0.0.0", flip=False, cpus=None, nice=15):

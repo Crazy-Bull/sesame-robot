@@ -5,7 +5,6 @@ REPO_DIR="/home/pi/sesame-robot/raspberry-pi"
 LOG_FILE="/home/pi/sesame-boot.log"
 LOCK_FILE="/tmp/sesame-boot.lock"
 
-# Prevent duplicate instances
 exec 9>"$LOCK_FILE"
 if ! flock -n 9; then
     exit 0
@@ -24,13 +23,10 @@ cleanup() {
 }
 trap cleanup TERM INT HUP
 
-echo "============================================================"
 echo "[$(date)] Sesame boot launcher started"
 
-# Give network, Bluetooth, and pigpiod a moment to come up on boot
 sleep 5
 
-# Route tty1 console onto HDMI (fb0) and unblank it (overrides fbcon=map:10)
 con2fbmap 1 0 2>/dev/null || true
 /usr/bin/python3 -c 'import fcntl; f = open("/dev/fb0", "rb+"); fcntl.ioctl(f, 0x4611, 0); f.close()' 2>/dev/null || true
 
