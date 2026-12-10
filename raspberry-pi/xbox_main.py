@@ -185,9 +185,9 @@ class Robot:
             print(f"Servo close error: {error}")
 
 
-def configure_servo_realtime(rt_prio=0):
+def pin_servo_cpu():
     """Pin servo control to the dedicated last CPU core so camera/system
-    activity stays off the control loop; optional SCHED_FIFO if requested."""
+    activity stays off the control loop (pigpio DMA handles PWM timing)."""
     count = os.cpu_count() or 1
     if count >= 2 and hasattr(os, "sched_setaffinity"):
         servo_cpu = count - 1
@@ -196,16 +196,6 @@ def configure_servo_realtime(rt_prio=0):
             print(f"Servo controller pinned to dedicated CPU {servo_cpu}")
         except OSError as error:
             print(f"CPU pinning skipped: {error}")
-
-    if rt_prio > 0 and hasattr(os, "sched_setscheduler") and hasattr(os, "SCHED_FIFO"):
-        try:
-            os.sched_setscheduler(0, os.SCHED_FIFO, os.sched_param(rt_prio))
-            print(f"Real-time control priority enabled (SCHED_FIFO {rt_prio})")
-        except PermissionError:
-            print("Real-time SCHED_FIFO skipped (no rtprio permission; "
-                  "pigpio DMA and CPU isolation still active).")
-        except OSError as error:
-            print(f"Real-time SCHED_FIFO skipped: {error}")
 
 
 def wait_for_xbox(poll_s=1.0):
@@ -252,8 +242,6 @@ def main():
     parser.add_argument("--camera-fps", type=int, default=15)
     parser.add_argument("--camera-flip", action="store_true",
                         help="rotate the image 180 degrees")
-    parser.add_argument("--rt-prio", type=int, default=0,
-                        help="optional SCHED_FIFO priority (0 = disabled; pigpio uses hardware DMA)")
     args = parser.parse_args()
 
     if not math.isfinite(args.duration) or args.duration <= 0:
@@ -322,7 +310,7 @@ def main():
 
         xbox = wait_for_xbox() if args.auto else XboxController()
 
-        configure_servo_realtime(rt_prio=args.rt_prio)
+        pin_servo_cpu()
 
         servo = (
             wait_for_servo(CONFIG)
